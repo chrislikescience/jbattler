@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JBattler</title>
+<style>
+	:root { --bg: #120a22; --panel: rgba(18,11,34,.94); --gold: #ffd23f; --blue: #3fa9ff; --red: #ff5a36; --muted: #a99bc9; }
+	* { box-sizing: border-box; }
+	html, body { margin: 0; height: 100%; background: var(--bg); color: #fff; font: 15px/1.45 "Trebuchet MS", "Segoe UI", sans-serif; letter-spacing: .5px; }
+	body { background: radial-gradient(ellipse at top, #3b1d6e 0%, #120a22 60%) fixed; }
+	.screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; overflow: auto; }
+	.hidden { display: none !important; }
+	h1.title { margin: 0; font-size: clamp(34px, 8vw, 72px); font-weight: 900; font-style: italic; letter-spacing: 3px; color: var(--gold); text-shadow: 4px 4px 0 #b4234a, 8px 8px 0 #000; }
+	.sub { color: var(--muted); font-size: 13px; letter-spacing: 3px; text-transform: uppercase; }
+	.panel { background: var(--panel); border: 3px solid #4b3a72; box-shadow: 6px 6px 0 #000; padding: 18px 22px; width: min(560px, 100%); }
+	.menu { display: flex; flex-direction: column; gap: 8px; width: min(420px, 100%); }
+	.item { font: inherit; font-weight: 700; font-size: 17px; text-align: left; color: #fff; background: rgba(18,11,34,.9); border: 3px solid #4b3a72; padding: 12px 16px; cursor: pointer; text-transform: uppercase; letter-spacing: 2px; }
+	.item.sel, .item:hover { border-color: var(--gold); color: var(--gold); background: rgba(255,210,63,.1); }
+	.item .arrow { display: inline-block; width: 1.4em; visibility: hidden; }
+	.item.sel .arrow { visibility: visible; }
+	.group { color: var(--muted); font-size: 12px; letter-spacing: 3px; margin-top: 6px; }
+	input.text { font: inherit; font-size: 22px; letter-spacing: 6px; text-transform: uppercase; text-align: center; width: 100%; padding: 10px; color: #fff; background: #0c0718; border: 3px solid #4b3a72; outline: none; }
+	input.text:focus { border-color: var(--gold); }
+	.btn { font: inherit; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: #120a22; background: var(--gold); border: 0; padding: 10px 18px; cursor: pointer; box-shadow: 4px 4px 0 #000; }
+	.btn.ghost { color: #fff; background: transparent; border: 2px solid #4b3a72; box-shadow: none; }
+	.msg { min-height: 1.4em; color: var(--gold); text-align: center; }
+	.err { color: #ff8a7a; }
+	.code { font-size: 46px; font-weight: 900; letter-spacing: 10px; color: var(--gold); text-align: center; }
+	.link { word-break: break-all; color: var(--blue); text-align: center; font-size: 13px; }
+	.hint { color: var(--muted); font-size: 13px; text-align: center; }
+	.row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+	#footer { position: fixed; bottom: 8px; left: 0; right: 0; text-align: center; color: var(--muted); font-size: 12px; letter-spacing: 1px; pointer-events: none; }
+	/* game */
+	#stage { position: fixed; inset: 0; background: #000; display: flex; align-items: center; justify-content: center; }
+	#game { width: min(100vw, calc(100vh * 384 / 224)); height: min(100vh, calc(100vw * 224 / 384)); }
+	#remote { width: min(100vw, calc(100vh * 384 / 224)); height: min(100vh, calc(100vw * 224 / 384)); background: #000; object-fit: contain; }
+	#hud { position: fixed; top: 8px; right: 8px; display: flex; gap: 8px; z-index: 50; }
+	#hud span, #hud button { font: inherit; font-size: 12px; font-weight: 700; letter-spacing: 2px; color: #fff; background: rgba(18,11,34,.85); border: 2px solid #4b3a72; padding: 4px 8px; }
+	#hud button { cursor: pointer; }
+	#banner { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 50; background: rgba(18,11,34,.92); border: 2px solid var(--gold); padding: 8px 14px; text-align: center; max-width: 92vw; }
+	#banner .code { font-size: 26px; letter-spacing: 6px; }
+	.ejs_menu_bar, .ejs_netplay_menu, .ejs_netplay_chat, .ejs_chat_wrap, .ejs_context_menu, .ejs_message { display: none !important; }
+	/* controls */
+	.kt { width: 100%; border-collapse: collapse; }
+	.kt td { padding: 5px 0; } .kt td:last-child { text-align: right; color: var(--gold); font-weight: 700; }
+	.bd { display: inline-block; min-width: 1.6em; text-align: center; margin-right: .6em; font-weight: 700; }
+	.b1 { background: #3d7bf0; } .b2 { background: #e8b21f; color: #222; } .b3 { background: #e8462e; } .b4 { background: #a05df0; }
+	.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; width: min(900px, 100%); }
+	@media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+	.p1 { border-color: var(--red); } .p2 { border-color: var(--blue); }
+	h3 { margin: 0 0 6px; font-size: 15px; letter-spacing: 2px; }
+</style>
+</head>
+<body>
+
+<!-- password -->
+<div class="screen" id="s-pass">
+	<h1 class="title">JBATTLER</h1>
+	<div class="sub">JoJo's Bizarre Adventure &middot; Heritage for the Future &middot; Online</div>
+	<div class="panel">
+		<p class="hint" style="margin-top:0">ENTER THE PASSWORD</p>
+		<input class="text" id="pass" type="password" autocomplete="current-password" aria-label="Password">
+		<div class="msg" id="pass-msg"></div>
+		<div class="row"><button class="btn" id="pass-go">ENTER</button></div>
+	</div>
+</div>
+
+<!-- menu -->
+<div class="screen hidden" id="s-menu">
+	<h1 class="title">JBATTLER</h1>
+	<div class="sub">Heritage for the Future &middot; Online versus</div>
+	<div class="menu" id="menu">
+		<div class="group">ONLINE</div>
+		<button class="item" data-act="host"><span class="arrow">&raquo;</span>Create an online room</button>
+		<button class="item" data-act="join"><span class="arrow">&raquo;</span>Join a room</button>
+		<div class="group">ON THIS COMPUTER</div>
+		<button class="item" data-act="local"><span class="arrow">&raquo;</span>Versus &middot; same keyboard</button>
+		<button class="item" data-act="controls"><span class="arrow">&raquo;</span>Controls</button>
+		<button class="item" data-act="files"><span class="arrow">&raquo;</span>Your game files</button>
+	</div>
+	<div class="hint" id="files-state"></div>
+</div>
+
+<!-- game files -->
+<div class="screen hidden" id="s-files">
+	<h1 class="title" style="font-size:clamp(24px,5vw,44px)">YOUR GAME FILES</h1>
+	<div class="panel">
+		<p style="margin-top:0">To host a room or play on this computer, choose your own copy of the arcade game: the <b>jojoba.zip</b> file (and <b>jojobaj.zip</b> too if you have it). They stay on this computer: they're kept in this browser only and are never uploaded anywhere.</p>
+		<p class="hint">Joining a friend's room doesn't need any files: you see their game and send your buttons.</p>
+		<div class="row"><button class="btn" id="pick">CHOOSE FILES</button><button class="btn ghost" id="forget">FORGET FILES</button></div>
+		<input type="file" id="file" accept=".zip" multiple class="hidden">
+		<div class="msg" id="files-msg"></div>
+		<div class="row"><button class="btn ghost" data-back>BACK</button></div>
+	</div>
+</div>
+
+<!-- host waiting -->
+<div class="screen hidden" id="s-join">
+	<h1 class="title" style="font-size:clamp(24px,5vw,44px)">JOIN A ROOM</h1>
+	<div class="panel">
+		<p class="hint" style="margin-top:0">TYPE THE 6-LETTER CODE, OR PASTE THE INVITE LINK</p>
+		<input class="text" id="code" maxlength="80" autocomplete="off" spellcheck="false" aria-label="Room code">
+		<div class="msg" id="join-msg"></div>
+		<div class="row"><button class="btn" id="join-go">JOIN</button><button class="btn ghost" data-back>BACK</button></div>
+	</div>
+</div>
+
+<!-- controls -->
+<div class="screen hidden" id="s-controls">
+	<h1 class="title" style="font-size:clamp(24px,5vw,44px)">CONTROLS</h1>
+	<div class="hint">PLAYING ALONE OR ONLINE: ALL THE KEYS ON THE LEFT WORK. SAME KEYBOARD: P1 LEFT SIDE, P2 RIGHT SIDE.</div>
+	<div class="cols">
+		<div class="panel p1">
+			<h3>P1 &middot; KEYBOARD</h3>
+			<table class="kt">
+				<tr><td>MOVE</td><td>&uarr; &larr; &darr; &rarr; / W A S D</td></tr>
+				<tr><td><span class="bd b1">L</span>LIGHT ATTACK</td><td>J / F</td></tr>
+				<tr><td><span class="bd b2">M</span>MEDIUM ATTACK</td><td>K / G</td></tr>
+				<tr><td><span class="bd b3">H</span>HEAVY ATTACK</td><td>L / H</td></tr>
+				<tr><td><span class="bd b4">S</span>STAND</td><td>P / C</td></tr>
+				<tr><td>START (ADDS A COIN TOO)</td><td>ENTER</td></tr>
+				<tr><td>BLOCK</td><td>HOLD BACK</td></tr>
+			</table>
+		</div>
+		<div class="panel p2">
+			<h3>P2 &middot; SAME KEYBOARD</h3>
+			<table class="kt">
+				<tr><td>MOVE</td><td>&uarr; &larr; &darr; &rarr;</td></tr>
+				<tr><td><span class="bd b1">L</span>LIGHT ATTACK</td><td>J</td></tr>
+				<tr><td><span class="bd b2">M</span>MEDIUM ATTACK</td><td>K</td></tr>
+				<tr><td><span class="bd b3">H</span>HEAVY ATTACK</td><td>L</td></tr>
+				<tr><td><span class="bd b4">S</span>STAND</td><td>P</td></tr>
+				<tr><td>START</td><td>BACKSPACE</td></tr>
+				<tr><td>BLOCK</td><td>HOLD BACK</td></tr>
+			</table>
+			<p class="hint" style="text-align:left">On one keyboard P1 uses W A S D with F G H C and Enter.</p>
+		</div>
+	</div>
+	<div class="panel">
+		<h3>GAMEPAD</h3>
+		<table class="kt">
+			<tr><td>MOVE</td><td>D-PAD</td></tr>
+			<tr><td><span class="bd b1">L</span>LIGHT</td><td>X (SQUARE)</td></tr>
+			<tr><td><span class="bd b2">M</span>MEDIUM</td><td>Y (TRIANGLE)</td></tr>
+			<tr><td><span class="bd b3">H</span>HEAVY</td><td>RB (R1)</td></tr>
+			<tr><td><span class="bd b4">S</span>STAND</td><td>A (CROSS)</td></tr>
+			<tr><td>START</td><td>MENU (OPTIONS)</td></tr>
+		</table>
+	</div>
+	<div class="row"><button class="btn ghost" data-back>BACK</button></div>
+</div>
+
+<!-- connecting / waiting -->
+<div class="screen hidden" id="s-wait">
+	<h1 class="title" style="font-size:clamp(24px,5vw,44px)" id="wait-title">CONNECTING</h1>
+	<div class="panel">
+		<div class="msg" id="wait-msg">Starting&hellip;</div>
+		<div class="row"><button class="btn ghost" id="wait-back">BACK</button></div>
+	</div>
+</div>
+
+<!-- game -->
+<div id="stage" class="hidden">
+	<div id="game"></div>
+	<video id="remote" class="hidden" autoplay playsinline></video>
+</div>
+<div id="hud" class="hidden"><span id="hud-room"></span><button id="leave">LEAVE</button></div>
+<div id="banner" class="hidden"><div class="hint" style="margin:0">ROOM CODE</div><div class="code" id="banner-code"></div><div class="link" id="banner-link"></div><div class="hint" style="margin:0">SEND YOUR FRIEND THE LINK OR THE CODE &middot; PRESS ENTER TO START</div></div>
+<div id="footer">ARROWS / W S : MOVE &middot; ENTER : SELECT</div>
+
+<script src="data/src/vendor/socket.io.min.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
+const SERVER = LOCAL ? location.protocol + "//" + location.hostname + ":3000" : "https://jbattler-rooms.onrender.com";
+const PASSWORD = "jojo";
+const ICE = [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun.cloudflare.com:3478" }];
+const ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+// ------------------------------------------------------------ screens
+let current = "s-pass";
+function show(id) {
+	for (const s of document.querySelectorAll(".screen")) s.classList.toggle("hidden", s.id !== id);
+	current = id;
+	$("footer").classList.toggle("hidden", !id);
+	if (id === "s-menu") { selMenu(menuIdx); refreshFilesState(); }
+	if (id === "s-join") setTimeout(() => $("code").focus(), 30);
+	if (id === "s-pass") setTimeout(() => $("pass").focus(), 30);
+}
+document.querySelectorAll("[data-back]").forEach((b) => b.addEventListener("click", () => show("s-menu")));
+
+// ------------------------------------------------------------ password (a simple gate, as on JBattle)
+function unlock() {
+	if ($("pass").value.trim().toLowerCase() === PASSWORD) {
+		try { sessionStorage.setItem("jb_ok", "1"); } catch (e) {}
+		afterUnlock();
+	} else { $("pass-msg").textContent = "WRONG PASSWORD"; $("pass-msg").classList.add("err"); }
+}
+$("pass-go").addEventListener("click", unlock);
+$("pass").addEventListener("keydown", (e) => { if (e.key === "Enter") unlock(); });
+function afterUnlock() {
+	const m = /[?&]room=([A-Za-z0-9]{6})/.exec(location.search);
+	if (m) joinRoom(m[1].toUpperCase()); else show("s-menu");
+}
+
+// ------------------------------------------------------------ menu
+let menuIdx = 0;
+const items = () => [...document.querySelectorAll("#menu .item")];
+function selMenu(i) {
+	const it = items(); menuIdx = (i + it.length) % it.length;
+	it.forEach((b, k) => b.classList.toggle("sel", k === menuIdx));
+}
+items().forEach((b, k) => { b.addEventListener("mouseenter", () => selMenu(k)); b.addEventListener("click", () => act(b.dataset.act)); });
+function act(a) {
+	if (a === "host") startHost();
+	else if (a === "join") { $("code").value = ""; $("join-msg").textContent = ""; show("s-join"); }
+	else if (a === "local") startLocal();
+	else if (a === "controls") show("s-controls");
+	else if (a === "files") { $("files-msg").textContent = ""; show("s-files"); }
+}
+window.addEventListener("keydown", (e) => {
+	if (current === "s-menu") {
+		const c = e.code;
+		if (c === "ArrowDown" || c === "KeyS") { selMenu(menuIdx + 1); e.preventDefault(); }
+		else if (c === "ArrowUp" || c === "KeyW") { selMenu(menuIdx - 1); e.preventDefault(); }
+		else if (c === "Enter" || c === "Space" || c === "KeyJ") { e.preventDefault(); act(items()[menuIdx].dataset.act); }
+	} else if (["s-controls", "s-files", "s-join", "s-wait"].includes(current) && e.code === "Escape") {
+		e.preventDefault(); if (current === "s-wait") leaveAll(); else show("s-menu");
+	}
+});
+
+// ------------------------------------------------------------ the player's own game files (kept in this browser)
+const DB = "jbattler", STORE = "files";
+function idb() {
+	return new Promise((res, rej) => {
+		const r = indexedDB.open(DB, 1);
+		r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+		r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+	});
+}
+async function saveFiles(files) {
+	const db = await idb();
+	await new Promise((res, rej) => { const t = db.transaction(STORE, "readwrite"); t.objectStore(STORE).put(files, "game"); t.oncomplete = res; t.onerror = () => rej(t.error); });
+}
+async function loadFiles() {
+	try {
+		const db = await idb();
+		return await new Promise((res) => { const t = db.transaction(STORE); const q = t.objectStore(STORE).get("game"); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); });
+	} catch (e) { return null; }
+}
+async function forgetFiles() {
+	const db = await idb();
+	await new Promise((res) => { const t = db.transaction(STORE, "readwrite"); t.objectStore(STORE).delete("game"); t.oncomplete = res; t.onerror = res; });
+}
+async function refreshFilesState() {
+	const f = await loadFiles();
+	$("files-state").textContent = f ? "GAME FILES READY: " + f.map((x) => x.name).join(" + ") : "TO HOST OR PLAY HERE, ADD YOUR GAME FILES FIRST (MENU: YOUR GAME FILES)";
+}
+$("pick").addEventListener("click", () => $("file").click());
+$("forget").addEventListener("click", async () => { await forgetFiles(); $("files-msg").textContent = "FORGOTTEN."; refreshFilesState(); });
+$("file").addEventListener("change", async () => {
+	const files = [...$("file").files];
+	if (!files.length) return;
+	try {
+		const parts = await Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
+		const game = buildGame(parts); // throws if it isn't a usable set
+		await saveFiles(parts);
+		$("files-msg").textContent = "READY: " + game.label;
+		$("file").value = "";
+		if (pendingAfterFiles) { const f = pendingAfterFiles; pendingAfterFiles = null; f(); }
+	} catch (e) { $("files-msg").textContent = String(e.message || e); }
+});
+let pendingAfterFiles = null;
+
+// --- zip reading/writing (stored entries; the game zips are re-packed as one set)
+function readZip(u8) {
+	const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+	let eocd = -1;
+	for (let i = u8.length - 22; i >= Math.max(0, u8.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+	if (eocd < 0) throw new Error("THAT ISN'T A ZIP FILE.");
+	const n = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true);
+	const out = [];
+	for (let k = 0; k < n; k++) {
+		if (dv.getUint32(p, true) !== 0x02014b50) break;
+		const method = dv.getUint16(p + 10, true), crc = dv.getUint32(p + 16, true) >>> 0;
+		const csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
+		const nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
+		const lho = dv.getUint32(p + 42, true);
+		const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl));
+		const lnl = dv.getUint16(lho + 26, true), lel = dv.getUint16(lho + 28, true);
+		const start = lho + 30 + lnl + lel;
+		out.push({ name, method, crc, csize, usize, raw: u8.subarray(start, start + csize) });
+		p += 46 + nl + el + cl;
+	}
+	return out;
+}
+function writeZip(entries) {
+	// entries: {name, method, crc, csize, usize, raw} copied as-is (no recompression)
+	const enc = new TextEncoder(); let size = 22; const recs = [];
+	for (const e of entries) { const nb = enc.encode(e.name); recs.push(nb); size += 30 + nb.length + e.raw.length + 46 + nb.length; }
+	const out = new Uint8Array(size), dv = new DataView(out.buffer); let p = 0; const offs = [];
+	entries.forEach((e, k) => {
+		const nb = recs[k]; offs.push(p);
+		dv.setUint32(p, 0x04034b50, true); dv.setUint16(p + 4, 20, true); dv.setUint16(p + 8, e.method, true);
+		dv.setUint32(p + 14, e.crc, true); dv.setUint32(p + 18, e.csize, true); dv.setUint32(p + 22, e.usize, true);
+		dv.setUint16(p + 26, nb.length, true); out.set(nb, p + 30); out.set(e.raw, p + 30 + nb.length); p += 30 + nb.length + e.raw.length;
+	});
+	const cd = p;
+	entries.forEach((e, k) => {
+		const nb = recs[k];
+		dv.setUint32(p, 0x02014b50, true); dv.setUint16(p + 4, 20, true); dv.setUint16(p + 6, 20, true); dv.setUint16(p + 10, e.method, true);
+		dv.setUint32(p + 16, e.crc, true); dv.setUint32(p + 20, e.csize, true); dv.setUint32(p + 24, e.usize, true);
+		dv.setUint16(p + 28, nb.length, true); dv.setUint32(p + 42, offs[k], true); out.set(nb, p + 46); p += 46 + nb.length;
+	});
+	dv.setUint32(p, 0x06054b50, true); dv.setUint16(p + 8, entries.length, true); dv.setUint16(p + 10, entries.length, true);
+	dv.setUint32(p + 12, p - cd, true); dv.setUint32(p + 16, cd, true);
+	return out;
+}
+// Which FBNeo set the files make up, recognised by checksums inside the zips.
+// (FBNeo looks games up by set name; a copy's zip may be named differently.)
+const KNOWN = [
+	{ set: "jojobar1", label: "JoJo's Bizarre Adventure (Europe 990927)", need: [0xadcd8377, 0x63cc8800] },
+	{ set: "jojobajr1", label: "JoJo no Kimyou na Bouken: Mirai e no Isan (Japan 990927)", need: [0xadcd8377, 0x3085478c] },
+];
+function buildGame(parts) {
+	const entries = []; const seen = new Set();
+	for (const p of parts) for (const e of readZip(p.data)) if (!seen.has(e.crc)) { seen.add(e.crc); entries.push(e); }
+	const crcs = new Set(entries.map((e) => e.crc));
+	let match = KNOWN.find((k) => k.need.every((c) => crcs.has(c)));
+	if (!match) {
+		// Unknown version: fall back to the zip's own name (e.g. jojoban.zip).
+		const nm = parts.map((p) => p.name.replace(/\.zip$/i, "").toLowerCase()).find((n) => /^jojoba/.test(n));
+		if (!nm || entries.length < 8) throw new Error("THESE DON'T LOOK LIKE HERITAGE FOR THE FUTURE ARCADE FILES (jojoba.zip).");
+		match = { set: nm, label: nm };
+	}
+	return { set: match.set, label: match.label, zip: writeZip(entries) };
+}
+
+// ------------------------------------------------------------ input
+// Indices are the emulator's controller slots. FBNeo maps JoJo as:
+// light = Y(1), medium = X(9), heavy = A(8), Stand = B(0); coin = Select(2), start = Start(3).
+const I = { stand: 0, light: 1, coin: 2, start: 3, up: 4, down: 5, left: 6, right: 7, heavy: 8, medium: 9 };
+const KEYS_ONE = {   // one player on this keyboard (host online): everything on the left works
+	ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+	KeyW: "up", KeyS: "down", KeyA: "left", KeyD: "right",
+	KeyJ: "light", KeyK: "medium", KeyL: "heavy", KeyP: "stand",
+	KeyF: "light", KeyG: "medium", KeyH: "heavy", KeyC: "stand",
+	Enter: "start",
+};
+const KEYS_P1 = { KeyW: "up", KeyS: "down", KeyA: "left", KeyD: "right", KeyF: "light", KeyG: "medium", KeyH: "heavy", KeyC: "stand", Enter: "start" };
+const KEYS_P2 = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", KeyJ: "light", KeyK: "medium", KeyL: "heavy", KeyP: "stand", Backspace: "start" };
+
+let keyHandler = null;
+function bindKeys(send) { // send(player, index, value)
+	unbindKeys();
+	const held = new Map();
+	const map = (code) => mode === "local" ? (KEYS_P1[code] ? [0, KEYS_P1[code]] : KEYS_P2[code] ? [1, KEYS_P2[code]] : null)
+		: (KEYS_ONE[code] ? [mode === "guest" ? 1 : 0, KEYS_ONE[code]] : null);
+	keyHandler = (e) => {
+		if (current) return; // a page screen is open
+		const m = map(e.code); if (!m) return;
+		e.preventDefault(); e.stopPropagation();
+		const down = e.type === "keydown";
+		if (down && held.get(e.code)) return; held.set(e.code, down);
+		send(m[0], I[m[1]], down ? 1 : 0);
+	};
+	window.addEventListener("keydown", keyHandler, true); window.addEventListener("keyup", keyHandler, true);
+}
+function unbindKeys() { if (keyHandler) { window.removeEventListener("keydown", keyHandler, true); window.removeEventListener("keyup", keyHandler, true); keyHandler = null; } }
+
+// Gamepads for the guest (the host's emulator reads its own pads itself).
+const PAD = { 2: "light", 3: "medium", 5: "heavy", 0: "stand", 9: "start", 12: "up", 13: "down", 14: "left", 15: "right" };
+let padTimer = null;
+function pollPads(send, player) {
+	const prev = {};
+	padTimer = setInterval(() => {
+		const pad = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
+		if (!pad) return;
+		for (const [b, name] of Object.entries(PAD)) {
+			const v = pad.buttons[b] && pad.buttons[b].pressed ? 1 : 0;
+			if (prev[b] !== v) { prev[b] = v; send(player, I[name], v); }
+		}
+	}, 8);
+}
+
+// ------------------------------------------------------------ host / local: run the game here
+let mode = null, roomCode = null, emu = null, guest = null;
+function newCode() { let s = ""; const a = new Uint32Array(6); crypto.getRandomValues(a); for (const v of a) s += ALPH[v % ALPH.length]; return s; }
+function inviteLink(c) { return location.origin + location.pathname + "?room=" + c; }
+
+async function needFiles(next) {
+	const f = await loadFiles();
+	if (f) return f;
+	pendingAfterFiles = next; $("files-msg").textContent = "CHOOSE YOUR GAME FILES TO CONTINUE."; show("s-files");
+	return null;
+}
+async function startHost() { const f = await needFiles(startHost); if (!f) return; mode = "host"; roomCode = newCode(); bootGame(f); }
+async function startLocal() { const f = await needFiles(startLocal); if (!f) return; mode = "local"; roomCode = null; bootGame(f); }
+
+function bootGame(parts) {
+	let game;
+	try { game = buildGame(parts); } catch (e) { $("files-msg").textContent = String(e.message || e); show("s-files"); return; }
+	show(""); $("stage").classList.remove("hidden"); $("hud").classList.remove("hidden");
+	$("hud-room").textContent = mode === "host" ? "ROOM " + roomCode : "SAME KEYBOARD";
+	const empty = {}; for (let i = 0; i < 24; i++) empty[i] = { value: "" }; // keyboard is handled by this page
+	const pad = (p) => ({ ...empty, 0: { value: "", value2: "BUTTON_1" }, 1: { value: "", value2: "BUTTON_3" }, 9: { value: "", value2: "BUTTON_4" }, 8: { value: "", value2: "RIGHT_TOP_SHOULDER" },
+		3: { value: "", value2: "START" }, 4: { value: "", value2: "DPAD_UP" }, 5: { value: "", value2: "DPAD_DOWN" }, 6: { value: "", value2: "DPAD_LEFT" }, 7: { value: "", value2: "DPAD_RIGHT" } });
+	Object.assign(window, {
+		EJS_player: "#game", EJS_core: "fbneo", EJS_pathtodata: "data/", EJS_DEBUG_XX: true,
+		EJS_startOnLoaded: true, EJS_threads: false, EJS_gameName: game.set, EJS_gameID: 1,
+		EJS_gameUrl: new File([game.zip], game.set + ".zip"),
+		EJS_defaultControls: { 0: pad(0), 1: pad(1), 2: empty, 3: empty },
+		EJS_netplayServer: SERVER, EJS_netplayICEServers: ICE,
+		EJS_volume: 0.6, EJS_noAutoFocus: false,
+		EJS_onGameStart: () => onGameStart(),
+	});
+	const s = document.createElement("script"); s.src = "data/loader.js"; document.body.appendChild(s);
+}
+
+function onGameStart() {
+	emu = window.EJS_emulator;
+	const fns = emu.gameManager.functions;
+	const raw = fns.simulateInput.bind(fns);
+	// Start also drops coins in for that player first, so nobody has to
+	// deal with credits (this game has no free-play setting).
+	fns.simulateInput = (player, index, value) => {
+		if (index === I.start) {
+			if (value !== 1) return;
+			// two coins (this game takes 2 per credit), then Start once they've registered
+			const at = (ms, i, v) => setTimeout(() => raw(player, i, v), ms);
+			at(0, I.coin, 1); at(150, I.coin, 0); at(320, I.coin, 1); at(470, I.coin, 0);
+			at(950, I.start, 1); at(1150, I.start, 0);
+			return;
+		}
+		raw(player, index, value);
+	};
+	bindKeys((p, i, v) => fns.simulateInput(p, i, v));
+	if (mode === "host") openRoom();
+}
+
+function openRoom() {
+	const n = emu.netplay; if (!n) { banner("Online play isn't available in this browser."); return; }
+	n.name = "Host";
+	try { n._unlockMobileAudio && n._unlockMobileAudio(); } catch (e) {}
+	n.playerID = "host-" + roomCode; n.players = {}; n.maxPlayers = 2;
+	n.extra = { domain: location.host, game_id: emu.config.gameId, room_name: "JBattler " + roomCode, player_name: n.name, userid: n.playerID, sessionid: roomCode };
+	n.players[n.playerID] = n.extra; n.owner = true;
+	n.startSocketIO(() => {
+		n.socket.emit("open-room", { extra: n.extra, maxPlayers: 2, password: null }, (e) => {
+			if (e) { banner("Couldn't open the room: " + e); return; }
+			n.roomJoined(true, n.extra.room_name, null, roomCode);
+			$("banner-code").textContent = roomCode.slice(0, 3) + " " + roomCode.slice(3);
+			$("banner-link").textContent = inviteLink(roomCode);
+			$("banner").classList.remove("hidden");
+			n.socket.on("users-updated", (u) => { if (Object.keys(u || {}).length > 1) $("banner").classList.add("hidden"); });
+		});
+	});
+}
+function banner(t) { $("banner-code").textContent = ""; $("banner-link").textContent = t; $("banner").classList.remove("hidden"); }
+
+// ------------------------------------------------------------ guest: watch the host's game, send buttons
+function joinRoom(code) {
+	mode = "guest"; roomCode = code;
+	$("wait-title").textContent = "ROOM " + code; $("wait-msg").textContent = "Connecting to the room…"; show("s-wait");
+	const socket = io(SERVER, { transports: ["websocket", "polling"] });
+	const me = "guest-" + Math.random().toString(36).slice(2, 10);
+	let pc = null, dc = null; const queue = [];
+	guest = { socket, close() { try { dc && dc.close(); pc && pc.close(); } catch (e) {} socket.disconnect(); } };
+	const send = (player, index, value) => { if (dc && dc.readyState === "open") dc.send(JSON.stringify({ player, index, value })); };
+	socket.on("connect_error", () => { $("wait-msg").textContent = "Can't reach the room server. It may be waking up: give it a minute and try again."; });
+	socket.on("connect", () => {
+		const extra = { domain: location.host, game_id: 1, room_name: "JBattler " + code, player_name: "Guest", userid: me, sessionid: code };
+		socket.emit("join-room", { extra, password: null }, (err) => {
+			if (err) { $("wait-msg").textContent = err === "Room not found" ? "NO ROOM WITH THAT CODE. CHECK THE CODE, OR ASK YOUR FRIEND TO CREATE THE ROOM." : err.toUpperCase(); return; }
+			$("wait-msg").textContent = "In the room. Waiting for the host's game…";
+		});
+	});
+	socket.on("users-updated", (u) => { if (!u || Object.keys(u).length === 0) { $("wait-msg").textContent = "THE HOST LEFT THE ROOM."; endGame(true); } });
+	socket.on("webrtc-signal", async (d) => {
+		if (!d || !d.sender) return;
+		if (d.offer) {
+			try { pc && pc.close(); } catch (e) {}
+			pc = new RTCPeerConnection({ iceServers: ICE });
+			pc.onicecandidate = (e) => { if (e.candidate) socket.emit("webrtc-signal", { target: d.sender, candidate: e.candidate }); };
+			pc.ondatachannel = (e) => { dc = e.channel; dc.onmessage = (m) => { try { if (JSON.parse(m.data).type === "host-left") endGame(true); } catch (x) {} }; };
+			pc.ontrack = (e) => {
+				const v = $("remote"); const st = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
+				if (v.srcObject !== st) v.srcObject = st;
+				v.play().catch(() => {});
+				show(""); $("stage").classList.remove("hidden"); $("game").classList.add("hidden"); v.classList.remove("hidden");
+				$("hud").classList.remove("hidden"); $("hud-room").textContent = "ROOM " + code;
+			};
+			pc.onconnectionstatechange = () => { if (pc.connectionState === "failed") { $("wait-msg").textContent = "Couldn't connect to the host directly (some networks block this)."; endGame(true); } };
+			await pc.setRemoteDescription(d.offer);
+			for (const c of queue.splice(0)) pc.addIceCandidate(c).catch(() => {});
+			const ans = await pc.createAnswer(); await pc.setLocalDescription(ans);
+			socket.emit("webrtc-signal", { target: d.sender, answer: pc.localDescription });
+		} else if (d.candidate) {
+			if (pc && pc.remoteDescription) pc.addIceCandidate(d.candidate).catch(() => {}); else queue.push(d.candidate);
+		}
+	});
+	bindKeys(send); pollPads(send, 1);
+}
+
+// ------------------------------------------------------------ leaving
+function endGame(toWait) {
+	unbindKeys(); if (padTimer) { clearInterval(padTimer); padTimer = null; }
+	if (guest) { guest.close(); guest = null; }
+	const v = $("remote"); if (v.srcObject) { v.srcObject.getTracks().forEach((t) => t.stop()); v.srcObject = null; }
+	$("stage").classList.add("hidden"); $("hud").classList.add("hidden"); $("banner").classList.add("hidden");
+	if (toWait) show("s-wait");
+}
+function leaveAll() {
+	if (mode === "host" || mode === "local") { location.href = location.pathname; return; } // the emulator can't be restarted in place
+	endGame(false); history.replaceState(null, "", location.pathname); show("s-menu");
+}
+$("leave").addEventListener("click", leaveAll);
+$("wait-back").addEventListener("click", leaveAll);
+
+// ------------------------------------------------------------ join box
+function takeCode() {
+	const t = $("code").value.trim();
+	const m = /[?&]room=([A-Za-z0-9]{6})/i.exec(t);
+	const c = (m ? m[1] : t).toUpperCase().replace(/[^A-Z0-9]/g, "");
+	if (c.length !== 6) { $("join-msg").textContent = /[:/.]/.test(t) ? "THAT LINK HAS NO ROOM CODE." : "THE CODE HAS 6 LETTERS/NUMBERS."; return; }
+	history.replaceState(null, "", "?room=" + c); joinRoom(c);
+}
+$("join-go").addEventListener("click", takeCode);
+$("code").addEventListener("keydown", (e) => { if (e.key === "Enter") takeCode(); });
+
+// ------------------------------------------------------------ start
+try { if (sessionStorage.getItem("jb_ok") === "1") afterUnlock(); else show("s-pass"); } catch (e) { show("s-pass"); }
+</script>
+</body>
+</html>

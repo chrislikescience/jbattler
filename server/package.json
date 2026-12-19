@@ -1,0 +1,9 @@
+{
+  "name": "jbattler-server",
+  "private": true,
+  "description": "Room server for JBattler: pairs a host and a guest by room code and passes WebRTC signals between them (EmulatorJS netplay protocol).",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "socket.io": "^4.8.1" }
+}
