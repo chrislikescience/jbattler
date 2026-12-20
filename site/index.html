@@ -34,6 +34,7 @@
 	/* game */
 	#stage { position: fixed; inset: 0; background: #000; display: flex; align-items: center; justify-content: center; }
 	#game { width: min(100vw, calc(100vh * 384 / 224)); height: min(100vh, calc(100vw * 224 / 384)); }
+	#stream { width: min(100vw, calc(100vh * 384 / 224)); height: min(100vh, calc(100vw * 224 / 384)); image-rendering: pixelated; background: #000; }
 	#remote { width: min(100vw, calc(100vh * 384 / 224)); height: min(100vh, calc(100vw * 224 / 384)); background: #000; object-fit: contain; }
 	#hud { position: fixed; top: 8px; right: 8px; display: flex; gap: 8px; z-index: 50; }
 	#hud span, #hud button { font: inherit; font-size: 12px; font-weight: 700; letter-spacing: 2px; color: #fff; background: rgba(18,11,34,.85); border: 2px solid #4b3a72; padding: 4px 8px; }
@@ -71,7 +72,8 @@
 	<h1 class="title">JBATTLER</h1>
 	<div class="sub">Heritage for the Future &middot; Online versus</div>
 	<div class="menu" id="menu">
-		<div class="group">ONLINE</div>
+		<button class="item" data-act="play"><span class="arrow">&raquo;</span>PLAY NOW</button>
+		<div class="group">ONLINE ROOMS (YOUR OWN COPY)</div>
 		<button class="item" data-act="host"><span class="arrow">&raquo;</span>Create an online room</button>
 		<button class="item" data-act="join"><span class="arrow">&raquo;</span>Join a room</button>
 		<div class="group">ON THIS COMPUTER</div>
@@ -164,6 +166,7 @@
 <div id="stage" class="hidden">
 	<div id="game"></div>
 	<video id="remote" class="hidden" autoplay playsinline></video>
+	<canvas id="stream" class="hidden" width="384" height="224"></canvas>
 </div>
 <div id="hud" class="hidden"><span id="hud-room"></span><button id="leave">LEAVE</button></div>
 <div id="banner" class="hidden"><div class="hint" style="margin:0">ROOM CODE</div><div class="code" id="banner-code"></div><div class="link" id="banner-link"></div><div class="hint" style="margin:0">SEND YOUR FRIEND THE LINK OR THE CODE &middot; PRESS ENTER TO START</div></div>
@@ -194,7 +197,7 @@ document.querySelectorAll("[data-back]").forEach((b) => b.addEventListener("clic
 // ------------------------------------------------------------ password (a simple gate, as on JBattle)
 function unlock() {
 	if ($("pass").value.trim().toLowerCase() === PASSWORD) {
-		try { sessionStorage.setItem("jb_ok", "1"); } catch (e) {}
+		try { sessionStorage.setItem("jb_ok", "1"); sessionStorage.setItem("jb_pw", $("pass").value.trim().toLowerCase()); } catch (e) {}
 		afterUnlock();
 	} else { $("pass-msg").textContent = "WRONG PASSWORD"; $("pass-msg").classList.add("err"); }
 }
@@ -214,7 +217,8 @@ function selMenu(i) {
 }
 items().forEach((b, k) => { b.addEventListener("mouseenter", () => selMenu(k)); b.addEventListener("click", () => act(b.dataset.act)); });
 function act(a) {
-	if (a === "host") startHost();
+	if (a === "play") playNow();
+	else if (a === "host") startHost();
 	else if (a === "join") { $("code").value = ""; $("join-msg").textContent = ""; show("s-join"); }
 	else if (a === "local") startLocal();
 	else if (a === "controls") show("s-controls");
@@ -504,17 +508,89 @@ function joinRoom(code) {
 	bindKeys(send); pollPads(send, 1);
 }
 
+// ------------------------------------------------------------ PLAY NOW: the game runs on the game server
+// The server runs the game and streams H.264 video + Opus audio over a
+// WebSocket; this page decodes it and sends button presses back. No game
+// file ever reaches the browser.
+const GAME_WS = LOCAL ? "ws://" + location.hostname + ":8765/" : "";   // set when the game server is up
+let stream = null;
+function playNow() {
+	if (!GAME_WS) { $("wait-title").textContent = "PLAY NOW"; $("wait-msg").textContent = "THE GAME SERVER ISN'T SET UP YET."; show("s-wait"); return; }
+	if (!("VideoDecoder" in window)) { $("wait-title").textContent = "PLAY NOW"; $("wait-msg").textContent = "THIS BROWSER CAN'T PLAY THE STREAM. USE A RECENT CHROME, EDGE OR SAFARI."; show("s-wait"); return; }
+	mode = "stream";
+	$("wait-title").textContent = "PLAY NOW"; $("wait-msg").textContent = "Connecting to the game…"; show("s-wait");
+	const ws = new WebSocket(GAME_WS); ws.binaryType = "arraybuffer";
+	const cv = $("stream"), ctx = cv.getContext("2d");
+	const ac = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000, latencyHint: "interactive" });
+	let nextT = 0, gotKey = false, me = -1;
+	const vd = new VideoDecoder({
+		output: (f) => { if (cv.width !== f.displayWidth) { cv.width = f.displayWidth; cv.height = f.displayHeight; } ctx.drawImage(f, 0, 0); f.close(); },
+		error: (e) => { console.warn("video", e); gotKey = false; },
+	});
+	vd.configure({ codec: "avc1.42E01F", optimizeForLatency: true });
+	let adec = null;
+	if ("AudioDecoder" in window) {
+		adec = new AudioDecoder({
+			output: (a) => {
+				const n = a.numberOfFrames, ch = Math.min(2, a.numberOfChannels);
+				const buf = ac.createBuffer(2, n, a.sampleRate);
+				for (let c = 0; c < 2; c++) { const tmp = new Float32Array(n); a.copyTo(tmp, { planeIndex: Math.min(c, ch - 1), format: "f32-planar" }); buf.copyToChannel(tmp, c); }
+				a.close();
+				const now = ac.currentTime;
+				if (nextT < now + 0.02 || nextT > now + 0.25) nextT = now + 0.06; // keep ~60 ms of audio queued
+				const src = ac.createBufferSource(); src.buffer = buf; src.connect(ac.destination); src.start(nextT); nextT += buf.duration;
+			},
+			error: (e) => console.warn("audio", e),
+		});
+		adec.configure({ codec: "opus", sampleRate: 48000, numberOfChannels: 2 });
+	}
+	const status = (t) => { $("hud-room").textContent = t; };
+	ws.onopen = () => {
+		let pw = ""; try { pw = sessionStorage.getItem("jb_pw") || PASSWORD; } catch (e) { pw = PASSWORD; }
+		ws.send(JSON.stringify({ type: "hello", password: pw }));
+	};
+	ws.onmessage = (ev) => {
+		if (typeof ev.data === "string") {
+			const m = JSON.parse(ev.data);
+			if (m.type === "denied") { $("wait-msg").textContent = "WRONG PASSWORD."; ws.close(); return; }
+			if (m.type === "welcome" || m.type === "seat") {
+				me = m.player;
+				show(""); $("stage").classList.remove("hidden"); $("game").classList.add("hidden"); cv.classList.remove("hidden");
+				$("hud").classList.remove("hidden");
+				status(me === 0 ? "YOU ARE P1 · PRESS ENTER" : me === 1 ? "YOU ARE P2 · PRESS ENTER" : "WATCHING · 2 PLAYERS MAX");
+			}
+			return;
+		}
+		const d = new Uint8Array(ev.data); if (d.length < 7) return;
+		const type = d[0], key = d[1] === 1, ts = new DataView(ev.data).getUint32(2, true) * 16667, body = d.subarray(6);
+		if (type === 1) {
+			if (!gotKey && !key) return; gotKey = true;
+			if (vd.decodeQueueSize > 4) { if (!key) return; } // drop to catch up
+			vd.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: ts, data: body }));
+		} else if (type === 2 && adec && adec.state === "configured") {
+			adec.decode(new EncodedAudioChunk({ type: "key", timestamp: ts, data: body }));
+		}
+	};
+	ws.onclose = () => { if (mode === "stream") { $("wait-msg").textContent = stream && stream.welcomed === false ? "Couldn't reach the game server." : "Disconnected from the game."; endGame(true); } };
+	const send = (_p, index, value) => { if (ws.readyState === 1 && me >= 0) ws.send(new Uint8Array([index, value])); };
+	stream = { close() { try { ws.close(); } catch (e) {} try { vd.close(); adec && adec.close(); ac.close(); } catch (e) {} } };
+	bindKeys(send); pollPads(send, 0);
+	ac.resume().catch(() => {});
+}
+
 // ------------------------------------------------------------ leaving
 function endGame(toWait) {
 	unbindKeys(); if (padTimer) { clearInterval(padTimer); padTimer = null; }
 	if (guest) { guest.close(); guest = null; }
+	if (stream) { const st = stream; stream = null; st.close(); }
+	$("stream").classList.add("hidden"); $("game").classList.remove("hidden");
 	const v = $("remote"); if (v.srcObject) { v.srcObject.getTracks().forEach((t) => t.stop()); v.srcObject = null; }
 	$("stage").classList.add("hidden"); $("hud").classList.add("hidden"); $("banner").classList.add("hidden");
 	if (toWait) show("s-wait");
 }
 function leaveAll() {
 	if (mode === "host" || mode === "local") { location.href = location.pathname; return; } // the emulator can't be restarted in place
-	endGame(false); history.replaceState(null, "", location.pathname); show("s-menu");
+	mode = null; endGame(false); history.replaceState(null, "", location.pathname); show("s-menu");
 }
 $("leave").addEventListener("click", leaveAll);
 $("wait-back").addEventListener("click", leaveAll);
